@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+<title>PetBox 3D — All‑in‑One</title>
+<style>
+  :root{
+    --bg:#0e0f16; --panel:#161827; --glass:#1b1f32; --accent:#7c3aed; --accent2:#a78bfa;
+    --common:#9ca3af; --rare:#22d3ee; --epic:#f472b6; --legend:#facc15; --mythic:#94ff5e;
+    --text:#e5e7eb; --muted:#a3a7b3;
+  }
+  html,body{height:100%;margin:0;background:radial-gradient(1200px 800px at 50% -200px,#17192a 10%,#0e0f16 60%,#0a0b12 100%);color:var(--text);font-family:'Inter',system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;overflow:hidden}
+  #root{position:relative;width:100%;height:100%}
+  canvas{display:block}
+
+  #top{position:absolute;left:12px;right:12px;top:10px;display:flex;gap:10px;align-items:center;pointer-events:none;z-index:2}
+  .badge{pointer-events:auto;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.08);
+    padding:8px 12px;border-radius:999px;backdrop-filter:blur(6px);box-shadow:0 12px 30px rgba(0,0,0,.25)}
+  .coin{width:18px;height:18px;border-radius:50%;background:radial-gradient( circle at 30% 30%, #ffe082,#f5b700);box-shadow:inset 0 2px 4px rgba(0,0,0,.35)}
+  .btn{pointer-events:auto;border:0;border-radius:14px;padding:10px 14px;font-weight:800;color:#fff;background:linear-gradient(90deg,var(--accent),var(--accent2));
+    box-shadow:0 16px 40px rgba(124,58,237,.55)}
+
+  #tabs{position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:8px;flex-wrap:wrap;background:rgba(255,255,255,.05);
+    border:1px solid rgba(255,255,255,.08);padding:8px;border-radius:16px;backdrop-filter:blur(8px);z-index:2}
+  .tab{padding:8px 12px;border-radius:12px;background:transparent;color:var(--text);opacity:.85;border:1px dashed transparent;cursor:pointer}
+  .tab.active{background:rgba(124,58,237,.2);border-color:rgba(124,58,237,.35);opacity:1}
+
+  #panel{position:absolute;left:12px;bottom:96px;width:min(760px,92vw);max-height:62vh;overflow:auto;background:linear-gradient(180deg,rgba(27,31,50,.9),rgba(27,31,50,.85));
+    border:1px solid rgba(255,255,255,.08);border-radius:16px;backdrop-filter:blur(10px);box-shadow:0 20px 50px rgba(0,0,0,.45);z-index:2}
+  .row{display:flex;align-items:center;justify-content:space-between;padding:12px;border-bottom:1px dashed rgba(255,255,255,.1)}
+  .row:last-child{border-bottom:none}
+  .row .meta{font-size:12px;color:var(--muted)}
+  .buy{border:0;padding:8px 12px;border-radius:12px;font-weight:800;color:#fff;background:linear-gradient(90deg,var(--accent),var(--accent2));
+    box-shadow:0 12px 30px rgba(124,58,237,.45)}
+
+  #inv{display:grid;grid-template-columns:repeat(7,minmax(84px,1fr));gap:10px;padding:12px}
+  .card{background:var(--glass);border:1px solid rgba(255,255,255,.08);border-radius:12px;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;position:relative}
+  .tag{position:absolute;left:6px;top:6px;font-size:10px;padding:2px 6px;border-radius:999px;background:rgba(0,0,0,.5)}
+
+  #overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:radial-gradient(1000px 600px at 50% 40%,rgba(124,58,237,.25),rgba(0,0,0,.85));z-index:3}
+  #card{width:min(560px,92vw);padding:18px;border-radius:18px;background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.15);
+    box-shadow:0 30px 80px rgba(0,0,0,.6);text-align:center}
+  #canvasReveal{width:100%;aspect-ratio:1/1;border-radius:12px;background:#0b0c12;margin-bottom:8px}
+  #revealName{font-weight:900;margin-top:4px}
+  #rarity{font-size:12px;opacity:.9}
+  #closeOverlay{margin-top:12px}
+
+  #hint{position:absolute;right:14px;bottom:14px;font-size:12px;color:var(--muted);z-index:2}
+</style>
+</head>
+<body>
+<div id="root">
+  <div id="top">
+    <div class="badge"><div class="coin"></div><span id="coins">800</span></div>
+    <div style="margin-left:auto;display:flex;gap:10px" class="badge"><button class="btn" id="openPack">Pack (75)</button></div>
+    <div class="badge"><button class="btn" id="openCrate">Crate (120)</button></div>
+  </div>
+  <div id="panel"></div>
+  <div id="tabs"></div>
+
+  <div id="overlay">
+    <div id="card">
+      <div id="canvasReveal"></div>
+      <div id="revealName"></div>
+      <div id="rarity"></div>
+      <button id="closeOverlay" class="btn">Fermer</button>
+    </div>
+  </div>
+
+  <div id="hint">Glisse pour tourner la caméra • Appuie sur Pack/Crate</div>
+</div>
+
+<script type="module">
+// One external script only (Three.js). If réseau bloqué: activer les données.
+import * as THREE from 'https://unpkg.com/three@0.159.0/build/three.module.js';
+import { OrbitControls } from 'https://unpkg.com/three@0.159.0/examples/jsm/controls/OrbitControls.js';
+
+/* ===== Safe WebGL check */
+const glOk = (()=>{ try{ const c=document.createElement('canvas'); return !!(c.getContext('webgl')||c.getContext('experimental-webgl')); }catch(e){ return false; } })();
+if(!glOk){ alert("WebGL désactivé sur ce navigateur. Ouvre dans Chrome/Edge (matériel accéléré)."); throw new Error('No WebGL'); }
+
+/* ===== State */
+const state = { coins: 800, inv: [], petsDb: [] };
+const coinsEl = document.getElementById('coins'); const setCoins=v=>{state.coins=v; coinsEl.textContent=v;};
+
+/* ===== Pet DB (>=36) */
+const species = ['Cat','Dog','Bunny','Dragon','Bird','Fox','Bear','Slime','Panda','Wolf','Tiger','Deer'];
+const palettes = [0xff9ecb,0x90cdf4,0xf472b6,0x34d399,0xf59e0b,0xa78bfa,0x22d3ee,0xf97316,0x60a5fa,0xfda4af,0x86efac,0xfcd34d];
+const ears = ['pointy','round','long','none'];
+const tails = ['short','long','fluffy'];
+const accs = ['none','wings','horn','halo','bow'];
+const rarities = [{k:'COMMON',p:.55},{k:'RARE',p:.27},{k:'EPIC',p:.12},{k:'LEGEND',p:.05},{k:'MYTHIC',p:.01}];
+function pickR(){ const r=Math.random(); let a=0; for(const it of rarities){ a+=it.p; if(r<a) return it.k; } return 'COMMON'; }
+
+// Build 48 pets
+for(let i=0;i<48;i++){
+  const s = species[i % species.length];
+  const pal = palettes[i % palettes.length];
+  state.petsDb.push({
+    id:`pet_${i}`, name:`${s} ${i+1}`, species:s,
+    pal, ear: ears[i%ears.length], tail: tails[(i+1)%tails.length], acc: accs[(i+2)%accs.length],
+    rarity: pickR()
+  });
+}
+
+/* ===== 3D Menu Scene */
+const root = document.getElementById('root');
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight); root.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene(); scene.fog=new THREE.FogExp2(0x0b0c12,.04);
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight,.1,200); camera.position.set(0,2.2,7);
+const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping=true; controls.enablePan=false; controls.minDistance=4; controls.maxDistance=9; controls.target.set(0,1,0); controls.minPolarAngle=Math.PI/6; controls.maxPolarAngle=Math.PI/2.2;
+
+scene.add(new THREE.AmbientLight(0xffffff,.6));
+const key=new THREE.DirectionalLight(0xffffff,1.1); key.position.set(4,6,3); key.castShadow=true; scene.add(key);
+const rim=new THREE.PointLight(0x7c3aed,1,8,2); rim.position.set(-3,2,-2); scene.add(rim);
+const ground=new THREE.Mesh(new THREE.CylinderGeometry(11,13,.6,64), new THREE.MeshStandardMaterial({color:0x243047, roughness:.95})); ground.position.y=-.3; ground.receiveShadow=true; scene.add(ground);
+
+/* ===== Pet builder (procedural models with accessories) */
+function buildPet(def){
+  const g=new THREE.Group();
+  const matBody=new THREE.MeshStandardMaterial({color:def.pal, roughness:.5, metalness:.05});
+  const body=new THREE.Mesh(new THREE.SphereGeometry(.9,24,16), matBody);
+  const belly=new THREE.Mesh(new THREE.SphereGeometry(.7,24,16), new THREE.MeshStandardMaterial({color:0xffffff, roughness:.9})); belly.position.set(0,-.25,.45);
+  const eye=new THREE.Mesh(new THREE.SphereGeometry(.09,16,12), new THREE.MeshStandardMaterial({color:0x111111})); const e1=eye.clone(), e2=eye.clone(); e1.position.set(-.25,.1,.8); e2.position.set(.25,.1,.8);
+  g.add(body,belly,e1,e2);
+  // ears
+  if(def.ear==='pointy'){ const ear=new THREE.Mesh(new THREE.ConeGeometry(.28,.6,12), matBody); const ear2=ear.clone(); ear.position.set(-.4,.75,-.05); ear2.position.set(.4,.75,-.05); g.add(ear,ear2); }
+  else if(def.ear==='round'){ const ear=new THREE.Mesh(new THREE.SphereGeometry(.22,16,12), matBody); const ear2=ear.clone(); ear.position.set(-.4,.7,-.05); ear2.position.set(.4,.7,-.05); g.add(ear,ear2); }
+  else if(def.ear==='long'){ const ear=new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,.6,10), matBody); const ear2=ear.clone(); ear.position.set(-.4,.7,-.05); ear2.position.set(.4,.7,-.05); g.add(ear,ear2); }
+  // tail
+  const tailLen = def.tail==='long'? .9 : def.tail==='fluffy'? .7 : .45;
+  const tail=new THREE.Mesh(new THREE.ConeGeometry(.16, tailLen,10), matBody); tail.position.set(0,-.2,-.75); tail.rotation.x=-Math.PI/2.2; g.add(tail);
+  // accessories
+  if(def.acc==='wings'){ const wing=new THREE.PlaneGeometry(.8,.4); const mw=new THREE.Mesh(wing,new THREE.MeshStandardMaterial({color:0xffffff, side:THREE.DoubleSide})); const mw2=mw.clone(); mw.position.set(-.9,.2,.1); mw.rotation.y=Math.PI/2; mw2.position.set(.9,.2,.1); mw2.rotation.y=-Math.PI/2; g.add(mw,mw2); }
+  if(def.acc==='horn'){ const horn=new THREE.Mesh(new THREE.ConeGeometry(.18,.5,12), new THREE.MeshStandardMaterial({color:0xfff})); horn.position.set(0,.8,0); g.add(horn); }
+  if(def.acc==='halo'){ const halo=new THREE.Mesh(new THREE.TorusGeometry(.35,.04,10,30), new THREE.MeshStandardMaterial({color:0xffffcc, emissive:0xffffcc, emissiveIntensity:.4})); halo.position.set(0,.95,0); halo.rotation.x=Math.PI/2; g.add(halo); }
+  if(def.acc==='bow'){ const bow=new THREE.Mesh(new THREE.TorusKnotGeometry(.16,.04,64,12), new THREE.MeshStandardMaterial({color:0xff69b4})); bow.position.set(0,.25,.9); g.add(bow); }
+  // shadow
+  const shadow=new THREE.Mesh(new THREE.CylinderGeometry(1,1,.05,24), new THREE.MeshStandardMaterial({color:0x0a0a0a, roughness:1})); shadow.position.y=-.55; g.add(shadow);
+  // idle
+  g.userData.idle=(t)=>{ const b=Math.sin(t*2)*0.06; g.position.y=b; g.rotation.y+=0.01; };
+  return g;
+}
+
+/* ===== Stage with 3 featured pets */
+const stage=new THREE.Group(); scene.add(stage);
+const slots=[-2.8,0,2.8]; const featured=[];
+function rerollFeatured(){ stage.clear(); featured.length=0; for(let i=0;i<3;i++){ const def=state.petsDb[Math.floor(Math.random()*state.petsDb.length)]; const pet=buildPet(def); pet.position.set(slots[i],0,0); stage.add(pet); featured.push(pet); } }
+rerollFeatured();
+
+/* ===== 2D UI ===== */
+const tabs=[{id:'shop',label:'Shop'},{id:'inventory',label:'Inventaire (Pets)'},{id:'crates',label:'Crates'},{id:'odds',label:'Odds'}];
+const tabsEl=document.getElementById('tabs'); const panel=document.getElementById('panel');
+function renderTabs(active='shop'){ tabsEl.innerHTML=''; for(const t of tabs){ const b=document.createElement('button'); b.className='tab'+(t.id===active?' active':''); b.textContent=t.label; b.onclick=()=>{ renderTabs(t.id); renderPanel(t.id); }; tabsEl.appendChild(b);} }
+function row(html,btnText,onClick){ const r=document.createElement('div'); r.className='row'; r.innerHTML=html; if(btnText){ const b=document.createElement('button'); b.className='buy'; b.textContent=btnText; b.onclick=onClick; r.appendChild(b);} panel.appendChild(r); }
+function renderPanel(active='shop'){
+  panel.innerHTML='';
+  if(active==='shop'){ row(`<div><b>Pack</b><div class="meta">Une ouverture (75)</div></div>`,'Ouvrir (75)',()=>openPack());
+                       row(`<div><b>Crate</b><div class="meta">x3 ouvertures (120)</div></div>`,'Ouvrir (120)',()=>openCrate());
+                       row(`<div><b>Reroll</b><div class="meta">Changer les 3 pets du diorama</div></div>`,'Reroll (0)',()=>{rerollFeatured();}); }
+  else if(active==='inventory'){ const grid=document.createElement('div'); grid.id='inv'; panel.appendChild(grid);
+        state.inv.forEach(it=>{ const c=document.createElement('div'); c.className='card'; c.innerHTML=`<div class="tag" style="color:${rarityColor(it.rarity)}">${it.rarity}</div>`; const s=document.createElement('span'); s.style.fontSize='10px'; s.style.opacity='.9'; s.textContent=it.name; c.appendChild(s); grid.appendChild(c); }); }
+  else if(active==='crates'){ row(`<div><b>Crate Magique</b><div class="meta">x3 reveals + confettis</div></div>`,'Ouvrir (120)',()=>openCrate()); }
+  else if(active==='odds'){ for(const r of rarities){ row(`<div><b>${r.k}</b><div class="meta">${Math.round(r.p*100)}% de chance</div></div>`); } }
+}
+renderTabs('shop'); renderPanel('shop');
+document.getElementById('openPack').onclick=()=>openPack(); document.getElementById('openCrate').onclick=()=>openCrate();
+
+/* ===== Rarity & Toast helpers */
+function rarityColor(r){ const s=getComputedStyle(document.documentElement); if(r==='MYTHIC') return s.getPropertyValue('--mythic').trim(); if(r==='LEGEND') return s.getPropertyValue('--legend').trim(); if(r==='EPIC') return s.getPropertyValue('--epic').trim(); if(r==='RARE') return s.getPropertyValue('--rare').trim(); return s.getPropertyValue('--common').trim(); }
+let toastT=null; function toast(msg){ const el=document.createElement('div'); el.textContent=msg; el.style.position='absolute'; el.style.left='50%'; el.style.top='72px'; el.style.transform='translateX(-50%)'; el.style.background='rgba(0,0,0,.6)'; el.style.padding='8px 12px'; el.style.borderRadius='10px'; el.style.zIndex='5'; root.appendChild(el); clearTimeout(toastT); toastT=setTimeout(()=>el.remove(),1400); }
+
+/* ===== Openers ===== */
+const overlay=document.getElementById('overlay'); const canvasReveal=document.getElementById('canvasReveal'); const revealName=document.getElementById('revealName'); const rarityEl=document.getElementById('rarity');
+document.getElementById('closeOverlay').onclick=()=> overlay.style.display='none';
+
+function pickPetDef(){ const def={...state.petsDb[Math.floor(Math.random()*state.petsDb.length)]}; def.rarity = pickR(); return def; }
+
+function openPack(){ if(state.coins<75){ toast('Pas assez de pièces'); return;} setCoins(state.coins-75); const def=pickPetDef(); playReveal(def, ()=>{ state.inv.push({name:def.name, rarity:def.rarity}); renderPanel('inventory'); }); }
+function openCrate(){ if(state.coins<120){ toast('Pas assez de pièces'); return;} setCoins(state.coins-120); const batch=[pickPetDef(),pickPetDef(),pickPetDef()]; let i=0; const next=()=>{ const def=batch[i++]; playReveal(def, ()=>{ state.inv.push({name:def.name, rarity:def.rarity}); if(i<batch.length) next(); else renderPanel('inventory'); }); }; next(); }
+
+function playReveal(def, onClose){
+  overlay.style.display='flex'; revealName.textContent=def.name; rarityEl.textContent=def.rarity; rarityEl.style.color=rarityColor(def.rarity);
+  canvasReveal.innerHTML=''; const r=new THREE.WebGLRenderer({antialias:true,alpha:true}); r.setSize(canvasReveal.clientWidth, canvasReveal.clientWidth); canvasReveal.appendChild(r.domElement);
+  const s=new THREE.Scene(); const c=new THREE.PerspectiveCamera(50,1,.1,50); c.position.set(0,1.4,3);
+  const ctrl=new OrbitControls(c, r.domElement); ctrl.enablePan=false; ctrl.minDistance=2.2; ctrl.maxDistance=4; ctrl.target.set(0,.8,0);
+  s.add(new THREE.AmbientLight(0xffffff,.75)); const d=new THREE.DirectionalLight(0xffffff,1.2); d.position.set(2,3,2); s.add(d);
+  const base=new THREE.Mesh(new THREE.CylinderGeometry(1.1,1.1,.22,24), new THREE.MeshStandardMaterial({color:0x26293b, roughness:.9})); base.position.y=-.1; s.add(base);
+  const pet=buildPet(def); pet.position.y=.7; pet.scale.setScalar(0.001); s.add(pet);
+  // confettis
+  const conf=[]; for(let i=0;i<120;i++){ const m=new THREE.Mesh(new THREE.SphereGeometry(.04,8,6), new THREE.MeshStandardMaterial({color:new THREE.Color().setHSL(Math.random(),.65,.6)})); m.position.set((Math.random()-0.5)*0.2,.7,(Math.random()-0.5)*0.2); m.userData.v=new THREE.Vector3((Math.random()-0.5)*0.06, Math.random()*0.09+0.04,(Math.random()-0.5)*0.06); s.add(m); conf.push(m); }
+  // WebAudio arpeggio
+  const AC=window.AudioContext||window.webkitAudioContext; if(AC){ const ac=new AC(); const tones = def.rarity==='MYTHIC'?[880,1318,1760]:def.rarity==='LEGEND'?[659,988,1318]:def.rarity==='EPIC'?[523,784,1046]:def.rarity==='RARE'?[440,660,880]:[392,523,659]; tones.forEach((f,i)=>{ setTimeout(()=>{ const o=ac.createOscillator(); const g=ac.createGain(); o.type=i%2?'square':'sine'; o.frequency.value=f; o.connect(g); g.connect(ac.destination); g.gain.value=0.06+0.02*i; g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime+0.25); o.start(); o.stop(ac.currentTime+0.25); },120*i); }); }
+  let t=0; const clock=new THREE.Clock(); function loop(){ const dt=clock.getDelta(); t+=dt; const s0=Math.min(1, pet.scale.x+dt*3); pet.scale.setScalar(s0); pet.rotation.y+=dt*1.2; conf.forEach(m=>{ m.position.add(m.userData.v); m.userData.v.y-=0.002; }); ctrl.update(); r.render(s,c); requestAnimationFrame(loop);} loop();
+  const close=document.getElementById('closeOverlay'); const cleanup=()=>{ overlay.style.display='none'; r.dispose(); onClose&&onClose(); close.onclick=null; }; close.onclick=cleanup;
+}
+
+/* ===== Loop ===== */
+const clock=new THREE.Clock();
+function animate(){ const dt=clock.getDelta(); stage.position.y=Math.sin(performance.now()/900)*0.06; controls.update(); renderer.render(scene,camera); requestAnimationFrame(animate); }
+animate();
+
+addEventListener('resize',()=>{ renderer.setSize(innerWidth,innerHeight); camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); });
+</script>
+</body>
+</html>
